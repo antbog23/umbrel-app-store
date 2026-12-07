@@ -1,0 +1,23 @@
+# Stands in for what umbrelOS adds: container names, the shared network and the app port.
+services:
+  app_proxy:
+    image: scratch
+    profiles: ["never"]
+  gateway:
+    container_name: antbog-infisical_gateway_1
+    ports:
+      - "127.0.0.1:18437:8080"
+  backend:
+    container_name: antbog-infisical_backend_1
+  db:
+    container_name: antbog-infisical_db_1
+  redis:
+    container_name: antbog-infisical_redis_1
+  egress:
+    container_name: antbog-infisical_egress_1
+  mail:
+    container_name: antbog-infisical_mail_1
+
+networks:
+  default:
+    name: antbog-infisical-test_shared

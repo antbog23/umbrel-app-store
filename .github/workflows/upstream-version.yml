@@ -1,0 +1,30 @@
+name: check upstream version
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare packaged Infisical version with latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          packaged="$(grep -E '^version:' antbog-infisical/umbrel-app.yml | tr -d '"' | awk '{print $2}')"
+          latest="$(curl -fsSL https://api.github.com/repos/Infisical/infisical/releases/latest | grep -oE '"tag_name": *"v[^"]+"' | head -1 | sed 's/.*"v//;s/"//')"
+          echo "packaged=$packaged latest=$latest"
+          if [ "$packaged" != "$latest" ]; then
+            title="Infisical $latest is available (packaged: $packaged)"
+            if ! gh issue list --state open --search "$title in:title" | grep -q .; then
+              gh issue create --title "$title" \
+                --body "A newer Infisical release ($latest) is out. Bump the image tag and digest in antbog-infisical/docker-compose.yml and the version in umbrel-app.yml, then re-run the security tests before merging."
+            fi
+          fi

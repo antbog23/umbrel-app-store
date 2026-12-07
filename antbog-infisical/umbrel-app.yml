@@ -1,0 +1,80 @@
+manifestVersion: 1
+id: antbog-infisical
+storage:
+  dataRoot: data
+environment:
+  - name: EGRESS_ALLOWED_DOMAINS
+    services:
+      - egress
+    note: >-
+      For stricter security, list the only sites Infisical may connect to, separated by commas. Leave empty to allow any public HTTPS site. Your home network is always blocked.
+  - name: SMTP_HOST
+    services:
+      - backend
+    options:
+      - "antbog-infisical_mail_1"
+    note: >-
+      To turn on email, select this option and fill in the settings below.
+  - name: MAIL_HOST
+    services:
+      - mail
+    note: >-
+      Your email provider's SMTP server, for example your provider's SMTP host. It must support TLS on port 465.
+  - name: SMTP_USERNAME
+    services:
+      - backend
+    note: >-
+      SMTP username.
+  - name: SMTP_PASSWORD
+    services:
+      - backend
+    note: >-
+      SMTP password or app password.
+  - name: SMTP_FROM_ADDRESS
+    services:
+      - backend
+    note: >-
+      Sender address your provider lets you send from.
+category: developer
+name: Infisical
+version: "0.167.23"
+tagline: Keep passwords, API keys and other secrets in one safe place
+description: >-
+  First-time setup asks for a setup token. Use the first 32 characters of the password Umbrel shows for this app.
+
+
+  Back up your encryption key after installing. Without it, your data can't be recovered if your Umbrel is reset. The README explains how.
+
+
+  Infisical stores secrets such as API keys, passwords and certificates, encrypts them, and delivers them to the apps and people you choose. This community package adds extra isolation:
+
+
+  - The database and the Infisical server sit on a private network that your other Umbrel apps can't reach.
+
+  - Infisical can't connect to other devices on your home network, and you can limit which internet sites it reaches.
+
+  - Every key is generated on your own Umbrel.
+
+
+  Email is optional and can be turned on in the app's settings on umbrelOS 2.0. Don't forward this app's port to the internet.
+
+
+  This package isn't made or endorsed by Infisical.
+releaseNotes: ""
+
+developer: Infisical
+website: https://infisical.com
+dependencies: []
+repo: https://github.com/Infisical/infisical
+support: https://github.com/antbog23/umbrel-app-store/issues
+
+port: 8437
+gallery: []
+path: ""
+
+defaultUsername: ""
+defaultPassword: ""
+deterministicPassword: true
+
+submitter: antbog23
+submission: https://github.com/antbog23/umbrel-app-store

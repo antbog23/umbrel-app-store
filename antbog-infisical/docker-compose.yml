@@ -1,0 +1,313 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: antbog-infisical_gateway_1
+      APP_PORT: 8080
+
+  gateway:
+    image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    restart: on-failure
+    depends_on:
+      - backend
+    networks:
+      - default
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Inline because Umbrel updates do not copy plain config files to existing installs.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        cat > /tmp/nginx.conf <<'EOF'
+        worker_processes 1;
+        pid /tmp/nginx.pid;
+        # Lower levels log full request lines, which can carry tokens.
+        error_log /dev/stderr crit;
+        events { worker_connections 512; }
+        http {
+          include /etc/nginx/mime.types;
+          # Log $$uri, not $$request: query strings can carry tokens.
+          log_format safe '$$remote_addr [$$time_local] $$request_method $$uri $$status $$body_bytes_sent';
+          access_log /dev/stdout safe;
+          server_tokens off;
+          client_max_body_size 20m;
+          client_body_temp_path /tmp/client_body;
+          proxy_temp_path /tmp/proxy;
+          fastcgi_temp_path /tmp/fastcgi;
+          uwsgi_temp_path /tmp/uwsgi;
+          scgi_temp_path /tmp/scgi;
+          resolver 127.0.0.11 valid=10s ipv6=off;
+          limit_req_zone $$binary_remote_addr zone=auth:1m rate=5r/s;
+          limit_req_status 429;
+          map $$http_upgrade $$connection_upgrade { default upgrade; '' ''; }
+          server {
+            listen 8080;
+            location = /gateway-health { access_log off; return 204; }
+            location ~* ^/+api/+v[0-9]+/+(auth|signup|password|admin/+signup|admin/+bootstrap) {
+              limit_req zone=auth burst=20 nodelay;
+              include /tmp/upstream.conf;
+            }
+            location / { include /tmp/upstream.conf; }
+          }
+        }
+        EOF
+        cat > /tmp/upstream.conf <<'EOF'
+        set $$upstream http://antbog-infisical_backend_1:8080;
+        proxy_pass $$upstream;
+        proxy_http_version 1.1;
+        proxy_read_timeout 300s;
+        proxy_set_header Host $$http_host;
+        proxy_set_header Upgrade $$http_upgrade;
+        proxy_set_header Connection $$connection_upgrade;
+        # Overwrite, never append: other apps can reach this port and forge these.
+        proxy_set_header X-Forwarded-For $$remote_addr;
+        proxy_set_header X-Real-IP $$remote_addr;
+        proxy_set_header X-Forwarded-Proto $$scheme;
+        proxy_set_header Forwarded "";
+        proxy_set_header CF-Connecting-IP "";
+        proxy_set_header True-Client-IP "";
+        EOF
+        exec nginx -c /tmp/nginx.conf -g 'daemon off;'
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/gateway-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    image: infisical/infisical:v0.167.23@sha256:5d6342838a2ffecc433d6c78c86ea7ca62ff0dab8d2fa26333bceee7ddaa5ad6
+    restart: on-failure
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      egress:
+        condition: service_started
+      migrate-unlock:
+        condition: service_completed_successfully
+    networks:
+      - internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      NODE_ENV: production
+      SITE_URL: "http://${DEVICE_DOMAIN_NAME}:${APP_PROXY_PORT}"
+      HTTPS_ENABLED: "false"
+      ENCRYPTION_KEY: ${APP_ANTBOG_INFISICAL_ENCRYPTION_KEY}
+      AUTH_SECRET: ${APP_ANTBOG_INFISICAL_AUTH_SECRET}
+      INSTANCE_SETUP_TOKEN: ${APP_ANTBOG_INFISICAL_SETUP_TOKEN}
+      DB_CONNECTION_URI: "postgresql://infisical:${APP_ANTBOG_INFISICAL_POSTGRES_PASSWORD}@antbog-infisical_db_1:5432/infisical?sslmode=disable"
+      REDIS_URL: "redis://:${APP_ANTBOG_INFISICAL_REDIS_PASSWORD}@antbog-infisical_redis_1:6379"
+      # Only the gateway forwards requests here, and it overwrites client address headers.
+      TRUSTED_PROXY_CIDRS: uniquelocal
+      HTTP_PROXY: "http://antbog-infisical_egress_1:3128"
+      HTTPS_PROXY: "http://antbog-infisical_egress_1:3128"
+      NO_PROXY: "localhost,127.0.0.1"
+      TELEMETRY_ENABLED: "false"
+      DISABLE_UPDATE_CHECK: "true"
+      # The mail service adds verified TLS before anything leaves the device.
+      SMTP_PORT: "2525"
+      SMTP_IGNORE_TLS: "true"
+      SMTP_REQUIRE_TLS: "false"
+      SMTP_FROM_NAME: Infisical
+
+  # One-shot: an unclean shutdown mid-migration can leave Infisical's migration
+  # lock set, which crash-loops the backend. umbrelOS runs a single instance, so
+  # no migration is ever in progress at startup and releasing a stale lock here is
+  # safe. Runs before the backend on every start; a no-op on a fresh or healthy DB.
+  migrate-unlock:
+    image: postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+    user: "1000:1000"
+    restart: "no"
+    networks:
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      HOME: /tmp
+      PGPASSWORD: ${APP_ANTBOG_INFISICAL_POSTGRES_PASSWORD}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        psql -h antbog-infisical_db_1 -U infisical -d infisical \
+          -c "UPDATE infisical_migrations_lock SET is_locked = 0 WHERE is_locked <> 0;" 2>/dev/null || true
+        echo "migrate-unlock: done"
+
+  db:
+    image: postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+    user: "1000:1000"
+    restart: on-failure
+    stop_grace_period: 1m
+    networks:
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql:mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_USER: infisical
+      POSTGRES_PASSWORD: ${APP_ANTBOG_INFISICAL_POSTGRES_PASSWORD}
+      POSTGRES_DB: infisical
+    volumes:
+      - ${APP_DATA_DIR}/data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U infisical -d infisical"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  redis:
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    user: "1000:1000"
+    restart: on-failure
+    networks:
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      REDISCLI_AUTH: ${APP_ANTBOG_INFISICAL_REDIS_PASSWORD}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        printf 'requirepass %s\nappendonly yes\nmaxmemory-policy noeviction\ndir /data\n' "$$REDISCLI_AUTH" > /tmp/redis.conf
+        exec redis-server /tmp/redis.conf
+    volumes:
+      - ${APP_DATA_DIR}/data/redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  # The only route from the internal network to the internet.
+  egress:
+    image: ubuntu/squid:6.6-24.04_edge@sha256:d9c34c5ab74c6dd41cf1070d9b4221aac072e67e983527ca2d41512958f77506
+    user: "13:13"
+    restart: on-failure
+    networks:
+      - default
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run:mode=1777
+      - /var/log/squid:mode=1777
+      - /var/spool/squid:mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      EGRESS_ALLOWED_DOMAINS: ""
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        printf '%s' "$$EGRESS_ALLOWED_DOMAINS" | tr 'A-Z, ' 'a-z\n\n' | grep -E '^\.?([a-z0-9-]+\.)+[a-z]{2,}$$' > /tmp/allowed.txt || true
+        # An unreadable list must block everything rather than allow everything.
+        if [ -n "$$EGRESS_ALLOWED_DOMAINS" ]; then
+          printf 'acl allowed dstdomain -n "/tmp/allowed.txt"\nhttp_access deny !allowed\n' > /tmp/strict.conf
+        else
+          : > /tmp/strict.conf
+        fi
+        cat > /tmp/squid.conf <<'EOF'
+        http_port 3128
+        acl CONNECT method CONNECT
+        acl https_port port 443
+        acl private dst 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/4 240.0.0.0/4
+        acl private dst ::1 fc00::/7 fe80::/10 64:ff9b::/96
+        http_access deny !CONNECT
+        http_access deny !https_port
+        # Before the address check, so a refused name is never looked up (DNS can leak data).
+        include /tmp/strict.conf
+        http_access deny private
+        http_access allow all
+        pinger_enable off
+        cache deny all
+        cache_mem 8 MB
+        via off
+        forwarded_for delete
+        pid_filename none
+        cache_log stdio:/dev/stderr
+        access_log stdio:/dev/stdout
+        coredump_dir /tmp
+        shutdown_lifetime 3 seconds
+        EOF
+        exec squid -N -f /tmp/squid.conf
+
+  # Email goes only to MAIL_HOST, over TLS with the certificate checked.
+  mail:
+    image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    restart: on-failure
+    networks:
+      - default
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MAIL_HOST: ""
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if ! printf '%s' "$$MAIL_HOST" | grep -qxE '([A-Za-z0-9-]+\.)+[A-Za-z]{2,}'; then
+          echo "Email is off: MAIL_HOST is not set to a host name."
+          exec sleep 2147483647
+        fi
+        cat > /tmp/nginx.conf <<EOF
+        worker_processes 1;
+        pid /tmp/nginx.pid;
+        error_log /dev/stderr warn;
+        events { worker_connections 64; }
+        stream {
+          resolver 127.0.0.11 valid=60s ipv6=off;
+          server {
+            listen 2525;
+            set \$$mail_host $$MAIL_HOST;
+            proxy_pass \$$mail_host:465;
+            proxy_ssl on;
+            proxy_ssl_server_name on;
+            proxy_ssl_name $$MAIL_HOST;
+            proxy_ssl_verify on;
+            proxy_ssl_verify_depth 5;
+            proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+            proxy_ssl_protocols TLSv1.2 TLSv1.3;
+          }
+        }
+        EOF
+        exec nginx -c /tmp/nginx.conf -g 'daemon off;'
+
+networks:
+  internal:
+    internal: true

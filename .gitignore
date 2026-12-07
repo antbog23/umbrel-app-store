@@ -1,0 +1,15 @@
+# Never commit runtime data, rendered configs, or local test artifacts.
+antbog-infisical/data/postgres/*
+antbog-infisical/data/redis/*
+!antbog-infisical/data/postgres/.gitkeep
+!antbog-infisical/data/redis/.gitkeep
+docker-compose.umbreld.yml
+docker-compose.umbrel-user-settings.yml
+settings.yml
+app-gateway.json
+*.rendered
+.env
+.env.*
+# macOS
+.DS_Store
+._*

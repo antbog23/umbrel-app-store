@@ -1,0 +1,34 @@
+name: checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Secret and settings checks
+        run: |
+          bash tests/exports_test.sh
+          ruby tests/static_test.rb
+      - name: shellcheck exports.sh
+        run: |
+          sudo apt-get update && sudo apt-get install -y shellcheck
+          shellcheck -s bash -e SC2148,SC2155,SC2059 antbog-infisical/exports.sh
+      - name: No secrets or personal details committed
+        run: |
+          # Catch a real derived secret accidentally pasted into a committed file.
+          # (gitleaks below covers private keys, tokens, etc.)
+          if grep -rniE '(BEGIN [A-Z ]*PRIVATE KEY|(ENCRYPTION_KEY|AUTH_SECRET): *[A-Za-z0-9+/=]{16})' \
+               --exclude-dir=.git --exclude-dir=tests .; then
+            echo "Possible secret committed"; exit 1
+          fi
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
