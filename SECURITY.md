@@ -34,6 +34,79 @@ Out of scope:
 - Telemetry and the update checker are off.
 - Email egress forced through a TLS-verifying relay; no plaintext SMTP leaves the device.
 
+## Connecting agents and services
+
+Humans reach Infisical through whatever front door you put on it (a reverse proxy, a
+Cloudflare Tunnel + Access, a Tailscale address). Those front doors are built for an
+interactive login and get in a machine's way. **Don't route automated clients through a
+human identity gate.** Give agents and services a direct, already-encrypted path to the
+app's origin (the Umbrel app-proxy port, reached over your private network / Tailscale) and
+authenticate each one with an Infisical **Machine Identity**. Keep any public hostname for
+your browser only.
+
+There are two gates between a machine and a secret. Treat them separately:
+
+1. **Transport / network** — reach the origin over a private, encrypted path. For an agent
+   on your own network or VPN this is the app-proxy port directly; it needs no public
+   exposure. An agent *outside* that network has to cross your front door, which for an
+   identity-gated tunnel means a scoped machine credential for that gate (e.g. a Cloudflare
+   Access **Service Token** limited to `/api/*`) — not a human login and never a Bypass rule.
+2. **Infisical auth** — a Machine Identity, below.
+
+### Machine Identity (one per consumer)
+
+In the Infisical UI: **Organization → Access Control → Identities → Create Identity**.
+
+- **One identity per agent/service.** Never share a credential between consumers.
+- Attach **Universal Auth** (or a platform-native method — see below).
+- Harden the identity:
+  - **Trusted IPs** — lock it to the agent's address/CIDR. A leaked secret is useless from
+    anywhere else. This is the highest-value control here.
+  - **Access Token TTL** short (minutes), plus a **Max TTL** and a **Num Uses Limit**.
+  - **Client Secret TTL** with an expiry, and rotate it.
+- **Add the identity to the specific project** with a **least-privilege role** — ideally
+  read-only, scoped to one environment and one secret path. No org/project admin.
+- Generate a **Client Secret**. Store the Client ID and Client Secret in the agent's own
+  secret store — never in a committed file or a baked image.
+
+Enable Infisical **audit logs** so every machine fetch is recorded.
+
+### CLI usage
+
+Point the CLI at the origin (self-hosted `--domain` must include `/api`):
+
+```
+infisical login --method=universal-auth \
+  --client-id="$CLIENT_ID" --client-secret="$CLIENT_SECRET" \
+  --domain="http://<origin-host>:<app-proxy-port>/api" --plain --silent
+```
+
+Inject secrets at runtime (they never touch disk):
+
+```
+infisical run --projectId="$INFISICAL_PROJECT_ID" --env=prod --path=/ \
+  --domain="http://<origin-host>:<app-proxy-port>/api" -- your-service
+```
+
+Fully unattended (CI pattern, no `login` step): set
+`INFISICAL_UNIVERSAL_AUTH_CLIENT_ID`, `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET`,
+`INFISICAL_PROJECT_ID`, and `INFISICAL_API_URL`, then call `infisical run`.
+
+**Gotcha:** with a machine identity the CLI does not read the project from a config file —
+pass `--projectId` (or `INFISICAL_PROJECT_ID`) explicitly or it exits with *"Project ID is
+required when using machine identity."*
+
+### Prefer native auth where the platform has an identity
+
+If the agent runs somewhere with its own identity, use it instead of a stored client
+secret — there is no long-lived secret to leak:
+
+- Kubernetes / AWS / GCP / Azure: `--method=kubernetes|aws-iam|gcp-iam|...`
+- GitHub Actions: `--method=oidc-auth` (or the official `infisical/secrets-action`).
+
+Universal Auth with trusted IPs + short TTL is the right choice for a plain VM, a cron job,
+or a workflow runner that has no cloud identity.
+
 ## Keys and recovery
 The encryption key is derived from the device seed and is **not** stored in this repo. If
 the device seed is lost, encrypted data is unrecoverable. Back up the key (see README).
