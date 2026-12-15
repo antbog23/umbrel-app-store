@@ -66,7 +66,7 @@ inumbrel "docker exec $BE sh -c 'curl -s -m6 -o /dev/null -w \"via-proxy-https %
 inumbrel "docker exec $BE sh -c 'curl -s -m6 -o /dev/null -w \"via-proxy-private %{http_code} (000=blocked)\n\" -x http://${APP}_egress_1:3128 https://10.0.0.1'"
 
 step "neighbour app on the shared network cannot reach the internal network"
-inumbrel "docker run --rm --network umbrel_main_network nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e sh -c 'curl -s -m5 -o /dev/null -w \"neighbour->backend %{http_code} (000=blocked)\n\" http://${APP}_backend_1:8080/api/status' 2>&1 | tail -1"
+inumbrel "docker run --rm --network umbrel_main_network nginxinc/nginx-unprivileged:1.31.7-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7 sh -c 'curl -s -m5 -o /dev/null -w \"neighbour->backend %{http_code} (000=blocked)\n\" http://${APP}_backend_1:8080/api/status' 2>&1 | tail -1"
 
 step "persistence across restart"
 inumbrel "docker exec ${APP}_db_1 psql -U infisical -d infisical -tAc \"create table if not exists _p(id int); insert into _p values(7);\" >/dev/null 2>&1"

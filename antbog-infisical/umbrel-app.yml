@@ -37,7 +37,7 @@ environment:
       Sender address your provider lets you send from.
 category: developer
 name: Infisical
-version: "0.167.23"
+version: "0.167.26"
 tagline: Keep passwords, API keys and other secrets in one safe place
 description: >-
   First-time setup asks for a setup token. Use the first 32 characters of the password Umbrel shows for this app.
