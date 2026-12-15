@@ -13,3 +13,4 @@ app-gateway.json
 # macOS
 .DS_Store
 ._*
+security/.cache/
