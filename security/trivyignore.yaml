@@ -1,0 +1,11 @@
+# Accepted findings. Every entry needs `statement` (why) and `expired_at` (when to look again);
+# scan.sh fails without them. Example:
+#
+# vulnerabilities:
+#   - id: CVE-0000-00000
+#     purls: ["pkg:npm/name@1.2.3"]
+#     statement: Not reachable because ...
+#     expired_at: 2027-03-01
+vulnerabilities: []
+misconfigurations: []
+secrets: []

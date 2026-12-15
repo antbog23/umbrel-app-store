@@ -1,0 +1,64 @@
+name: security scan
+
+on:
+  push:
+  pull_request:
+  # Daily, because new flaws are published against images that have not changed.
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # No third-party scanning actions: security/install-trivy.sh runs one hash-checked build.
+  repo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the history scan needs every commit
+          persist-credentials: false
+      - name: Prove the rules still fire
+        run: bash security/selftest.sh
+      - name: Scan files
+        run: bash security/scan.sh repo
+      - name: Scan every file version in history
+        if: ${{ !cancelled() }}
+        run: bash security/scan.sh history
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan the pinned images, amd64 and arm64
+        run: bash security/scan.sh images
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat security/.cache/reports/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: scan-reports
+          path: security/.cache/reports/
+          include-hidden-files: true
+
+  # An Umbrel update swaps images under existing data. Prove that works before merging.
+  upgrade:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest # amd64, like an Intel Umbrel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Upgrade the old version to this one
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash tests/upgrade_test.sh "$BASE_SHA"

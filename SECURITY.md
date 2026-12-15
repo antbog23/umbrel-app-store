@@ -111,6 +111,10 @@ or a workflow runner that has no cloud identity.
 The encryption key is derived from the device seed and is **not** stored in this repo. If
 the device seed is lost, encrypted data is unrecoverable. Back up the key (see README).
 
+## Scanning
+CI scans this repo and every pinned image daily. See [`security/`](security/README.md) for
+what it catches and what it can't.
+
 ## Testing
 See [`tests/`](tests/). Findings and repeatable checks are published. This is our own
 testing, not an independent third-party audit; independent review is welcome.

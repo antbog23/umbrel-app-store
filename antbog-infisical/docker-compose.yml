@@ -7,7 +7,7 @@ services:
       APP_PORT: 8080
 
   gateway:
-    image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    image: nginxinc/nginx-unprivileged:1.31.7-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
     restart: on-failure
     depends_on:
       - backend
@@ -82,7 +82,7 @@ services:
       retries: 5
 
   backend:
-    image: infisical/infisical:v0.167.23@sha256:5d6342838a2ffecc433d6c78c86ea7ca62ff0dab8d2fa26333bceee7ddaa5ad6
+    image: infisical/infisical:v0.167.26@sha256:373b80fd9fc34e813b569c5150968e0f30af691d8106855a33805cfbf321698b
     restart: on-failure
     init: true
     depends_on:
@@ -264,7 +264,7 @@ services:
 
   # Email goes only to MAIL_HOST, over TLS with the certificate checked.
   mail:
-    image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    image: nginxinc/nginx-unprivileged:1.31.7-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
     restart: on-failure
     networks:
       - default
