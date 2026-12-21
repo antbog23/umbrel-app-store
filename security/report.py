@@ -16,8 +16,17 @@ def results(path):
     return json.loads(path.read_text()).get("Results") or []
 
 
+def waived(label, result):
+    """Accepted findings leave Trivy's normal list, so list them here, where people look."""
+    for m in result.get("ExperimentalModifiedFindings") or []:
+        f = m.get("Finding") or {}
+        what = f.get("VulnerabilityID") or f.get("RuleID") or f.get("ID") or m.get("Type")
+        notes.append(f"{label}: WAIVED {what} ({f.get('PkgName', result.get('Target'))}): {m.get('Statement') or 'no statement'}")
+
+
 def check_repo(path, label):
     for r in results(path):
+        waived(label, r)
         for s in r.get("Secrets") or []:
             failures.append(f"{label}: secret `{s['RuleID']}` in {r['Target']}:{s['StartLine']}")
         for m in r.get("Misconfigurations") or []:
@@ -74,6 +83,7 @@ def check_images(paths):
         counts = {"CRITICAL": 0, "HIGH": 0}
         fixable, exploited, likely, npm = 0, set(), set(), 0
         for r in report.get("Results") or []:
+            waived(name, r)
             for v in r.get("Vulnerabilities") or []:
                 cve, sev = v["VulnerabilityID"], v["Severity"]
                 if sev in counts:

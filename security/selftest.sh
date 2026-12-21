@@ -91,10 +91,12 @@ with zipfile.ZipFile(work / "feeds/osv-npm.zip", "w") as z:
 vuln = lambda cve: {"VulnerabilityID": cve, "Severity": "LOW", "PkgName": "p"}
 (work / "reports/image-x-amd64.json").write_text(json.dumps({"ArtifactName": "x:1", "Results": [
     {"Type": "node-pkg", "Target": "n", "Packages": [{"Name": "evil", "Version": "1.0.0"}],
-     "Vulnerabilities": [vuln("CVE-1-1"), vuln("CVE-1-2")]}]}))
+     "Vulnerabilities": [vuln("CVE-1-1"), vuln("CVE-1-2")],
+     "ExperimentalModifiedFindings": [{"Type": "vulnerability", "Status": "ignored", "Statement": "accepted for now",
+                                       "Finding": {"VulnerabilityID": "CVE-1-3", "PkgName": "q"}}]}]}))
 PY
 if python3 -I "${here}/report.py" "$work/intel" > "$work/intel.md"; then echo "SELFTEST FAIL: report passed bad data"; fail=1; fi
-for want in 'CVE-1-1 is being exploited' 'MALICIOUS package evil@1.0.0' 'CVE-1-2 EPSS 90%'; do
+for want in 'CVE-1-1 is being exploited' 'MALICIOUS package evil@1.0.0' 'CVE-1-2 EPSS 90%' 'WAIVED CVE-1-3 (q): accepted for now'; do
   grep -q "$want" "$work/intel.md" || { echo "SELFTEST FAIL: report missed: $want"; fail=1; }
 done
 
