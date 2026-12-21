@@ -1,0 +1,16 @@
+# Accepted findings. Every entry needs `statement` (why) and `expired_at` (when to look again,
+# within 180 days); scan.sh fails without them. Accepted findings still appear in the report as WAIVED.
+vulnerabilities:
+  - id: CVE-2026-123158
+    # The exact version, so the exception ends when Debian ships a new package and it gets
+    # judged again. Only the Infisical image contains this package.
+    purls:
+      - pkg:deb/debian/openssh-client@10.0p1-7%2Bdeb13u4
+    statement: >-
+      Accepted until 2027-01-19. On CISA's exploited list. The flaw is in password
+      authentication, which an SSH server does. This package runs no SSH server. Infisical uses
+      the package only for ssh-keygen (backend/src/lib/ssh), a local key and certificate tool
+      that does not log in anywhere. Debian has no fix yet: recheck, then update the image.
+    expired_at: 2027-01-19
+misconfigurations: []
+secrets: []

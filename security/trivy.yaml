@@ -1,0 +1,6 @@
+# Passed explicitly by scan.sh so a stray trivy.yaml elsewhere can't weaken a scan.
+severity: [UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL]
+timeout: 20m
+vulnerability:
+  # Show flaws with no fix too. Hiding them hides what you are exposed to.
+  ignore-unfixed: false
